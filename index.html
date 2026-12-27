@@ -65,6 +65,13 @@ input{width:100%;min-height:48px;border:1px solid var(--soft);border-radius:9px;
 label{display:block;font-weight:600;margin:14px 0 5px}
 ul{list-style:none;margin:0;padding:0}
 .list li{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid var(--line)}
+#sched input{max-width:640px}
+.seg{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:var(--cell)}
+.seg button{min-height:44px;padding:0 18px;border:0;border-radius:9px;background:none;font-weight:600}.seg button[aria-pressed=true]{background:var(--act);color:var(--onact)}
+#all{display:grid;gap:30px 40px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));margin-top:24px;align-items:start}
+#all .dh{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:2px solid var(--act)}
+#all h3{font-size:18px;margin:0;line-height:1.25;padding-block:6px}#all h3 small{display:block;font-size:14px;font-weight:400;color:var(--soft)}
+#all .list li{padding:7px 0;font-size:15px}
 #plist li{align-items:flex-start}#plist a{color:var(--act);font-weight:700;white-space:nowrap;display:inline-block;padding-block:4px}#plist small{display:block;font-size:14px;color:var(--soft)}
 .list li.open{color:var(--soft)}.list li b{font-weight:600;text-align:right;overflow-wrap:anywhere}
 .narrow{max-width:640px}
@@ -83,8 +90,9 @@ dialog::backdrop{background:#0a1d38b3}
 </style>
 <main class="w">
 <section id="sign"><h2 id="dayname"></h2><p class="sub" id="daysub"></p><div class="parts" id="slots"></div></section>
-<section id="sched" class="narrow" hidden><h2 id="schedname"></h2><p class="sub">Tap a day in the chain above, or find someone's times.</p>
-<label for="find">Search by name</label><input id="find" type="search" autocomplete="off" placeholder="First name and last initial"><ul class="list" id="who" style="margin-top:14px"></ul></section>
+<section id="sched" hidden><h2 id="schedname"></h2><p class="sub">See all 21 days together, or tap a day in the chain above.</p>
+<div class="seg" role="group" aria-label="Show"><button id="segall">All days</button><button id="segone">One day</button></div>
+<label for="find">Search by name</label><input id="find" type="search" autocomplete="off" placeholder="First name and last initial"><ul class="list narrow" id="who" style="margin-top:14px"></ul><div id="all"></div></section>
 <section id="mine" class="narrow" hidden><h2>Your prayer times</h2><p class="sub">Times you signed up for on this device. On another device, use the link in your confirmation email.</p><ul class="list" id="mylist"></ul><p class="err" id="myerr" role="alert"></p><div class="act"><button class="go" id="cal" hidden>Add to calendar</button></div></section>
 <section id="org" class="narrow" hidden><h2>Organizer list</h2>
 <form id="lock"><p class="sub">Enter the organizer password to see phone numbers.</p><label for="pw">Password</label><input id="pw" type="password" autocomplete="off" autocapitalize="none" required><p class="err" id="pwerr" role="alert"></p><div class="act"><button class="go" id="unlock">View list</button></div></form>
@@ -179,13 +187,24 @@ const drawBar = () => {
   $('count').textContent = picks.size + (picks.size === 1 ? ' time' : ' times') + (n > 1 ? ' on ' + n + ' days' : ' chosen');
   document.querySelectorAll('.d').forEach((el, i) => { const b = el.querySelector('i'), c = per[days[i]]; b.hidden = !c; b.textContent = c || ''; });
 };
+let allDays = true;
+const runsOf = list => { const runs = []; list.forEach(s => { const w = taken[s] || '', r = runs[runs.length - 1], t = ms(s); if (r && r.w === w && r.t + r.n * Q === t && key(r.t).slice(0, 10) === s.slice(0, 10)) r.n++; else runs.push({ w, t, n: 1 }); }); return runs; };
+const runRow = (r, withDay) => '<li class="' + (r.w ? '' : 'open') + '"><span>' + (withDay ? dayName(key(r.t).slice(0, 10), 1) + ', ' : '') + range(r.t, r.n) + '</span>' + (r.w ? '<b>' + esc(r.w) + '</b>' : '<span>Open</span>') + '</li>';
 const drawWho = () => {
-  const f = $('find').value.trim().toLowerCase();
-  $('schedname').textContent = f ? 'Matching times' : dayName(day);
+  const f = $('find').value.trim().toLowerCase(), all = allDays && !f, n = now();
+  $('schedname').textContent = f ? 'Matching times' : all ? 'All 21 days' : dayName(day);
+  $('segall').setAttribute('aria-pressed', allDays); $('segone').setAttribute('aria-pressed', !allDays);
+  $('who').hidden = all; $('all').hidden = !all;
   if (!loaded) return;
-  const list = f ? Object.keys(taken).filter(s => taken[s].toLowerCase().includes(f)).sort() : daySlots(day), runs = [];
-  list.forEach(s => { const w = taken[s] || '', r = runs[runs.length - 1], t = ms(s); if (r && r.w === w && r.t + r.n * Q === t && key(r.t).slice(0, 10) === s.slice(0, 10)) r.n++; else runs.push({ w, t, n: 1 }); });
-  $('who').innerHTML = runs.map(r => '<li class="' + (r.w ? '' : 'open') + '"><span>' + (f ? dayName(key(r.t).slice(0, 10), 1) + ', ' : '') + range(r.t, r.n) + '</span>' + (r.w ? '<b>' + esc(r.w) + '</b>' : '<span>Open</span>') + '</li>').join('') || '<li>No one by that name yet.</li>';
+  if (all) {
+    $('all').innerHTML = days.map(d => {
+      const list = daySlots(d), full = list.filter(s => taken[s]).length, left = list.filter(s => !taken[s] && s >= n).length;
+      return '<div><div class="dh"><h3>' + dayName(d) + '<small>' + full + ' of ' + list.length + ' covered</small></h3>' + (left ? '<button class="txt" data-go="' + d + '" aria-label="Sign up for ' + dayName(d) + '">Sign up</button>' : '') + '</div><ul class="list">' + runsOf(list).map(r => runRow(r)).join('') + '</ul></div>';
+    }).join('');
+    return;
+  }
+  const list = f ? Object.keys(taken).filter(s => taken[s].toLowerCase().includes(f)).sort() : daySlots(day);
+  $('who').innerHTML = runsOf(list).map(r => runRow(r, f)).join('') || '<li>No one by that name yet.</li>';
 };
 const show = v => { view = v; for (const s of ['sign', 'sched', 'mine', 'org']) $(s).hidden = s !== v; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v)); drawBar(); };
 
@@ -214,10 +233,13 @@ let last = [];
 $('cal').onclick = () => calendar(mine.map(m => m.slot));
 $('cal2').onclick = () => calendar(last);
 
-$('chain').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; day = b.dataset.d; $('find').value = ''; if (view === 'mine' || view === 'org') show('sign'); draw(); document.querySelector('[data-d="' + day + '"]').focus({ preventScroll: true }); };
+$('chain').onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; day = b.dataset.d; allDays = false; $('find').value = ''; if (view === 'mine' || view === 'org') show('sign'); draw(); document.querySelector('[data-d="' + day + '"]').focus({ preventScroll: true }); };
 $('slots').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; const s = b.dataset.s; if (!picks.delete(s)) picks.add(s); b.setAttribute('aria-pressed', picks.has(s)); drawBar(); };
-document.querySelector('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; show(b.dataset.v); if (view === 'mine') loadMine(); };
+document.querySelector('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; if (b.dataset.v === 'sched') { allDays = true; drawWho(); } show(b.dataset.v); if (view === 'mine') loadMine(); };
 $('find').oninput = drawWho;
+$('segall').onclick = () => { allDays = true; $('find').value = ''; drawWho(); };
+$('segone').onclick = () => { allDays = false; $('find').value = ''; drawWho(); };
+$('all').onclick = e => { const b = e.target.closest('[data-go]'); if (!b) return; day = b.dataset.go; show('sign'); draw(); $('sign').scrollIntoView(); };
 $('clear').onclick = () => { picks.clear(); draw(); };
 let times = [];
 const free = d => { const n = now(), ok = new Set(daySlots(d)); return times.map(t => d + t).filter(s => ok.has(s) && !taken[s] && s >= n); };
