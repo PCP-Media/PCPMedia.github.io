@@ -34,6 +34,7 @@ h1{font-size:clamp(32px,7vw,52px);color:#fff}
 .d:not(:nth-child(7n))::after{content:"";position:absolute;left:78%;width:44%;height:15px;border:4px solid #c3d6ec;border-radius:9px;z-index:0}
 .d button{position:relative;z-index:1;width:min(82%,68px);aspect-ratio:1;border:0;border-radius:50%;padding:0;color:#fff;font-weight:700;font-size:clamp(15px,4vw,20px);background:radial-gradient(closest-side,var(--in,#143560) 76%,transparent 78%),conic-gradient(#fff calc(var(--p)*1%),#94b4da 0)}
 .d button[aria-pressed=true]{--in:#fff;color:#0a1d38}
+.d i{position:absolute;z-index:2;top:-5px;right:2%;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#fff;color:#0a1d38;border:2px solid #143560;font:700 13px/18px Figtree,system-ui,sans-serif;text-align:center;pointer-events:none}
 .key{font-size:15px;font-weight:600;margin-top:16px}
 #demo{background:#143560;color:#fff;padding-block:10px;font-size:14px}
 nav{border-bottom:1px solid var(--line)}nav .w{display:flex;gap:4px}
@@ -71,7 +72,11 @@ ul{list-style:none;margin:0;padding:0}
 #bar .go{background:#fff;color:#0a1d38}#bar .txt{color:#fff}
 dialog{width:min(480px,calc(100% - 24px));max-height:90%;border:0;border-radius:18px;background:var(--bg);color:var(--ink);padding:22px}
 dialog::backdrop{background:#0a1d38b3}
-#picked{max-height:190px;overflow:auto;margin-top:10px}
+#picked{max-height:210px;overflow:auto;margin-top:10px}
+#rep{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:8px}
+#rep button{min-height:44px;padding:0;border:0;border-radius:9px;background:var(--cell);font-weight:600;font-size:15px;line-height:1.15}#rep small{display:block;font-weight:400;font-size:13px}
+#rep button[aria-pressed=true]{background:var(--act);color:var(--onact)}#rep button:disabled{background:var(--off);color:var(--soft)}
+#repmsg{color:var(--soft);font-size:14px;margin-top:6px}
 .err{color:var(--act);font-weight:600;margin-top:12px}
 .act{display:flex;gap:10px;align-items:center;margin-top:18px}
 </style>
@@ -83,6 +88,7 @@ dialog::backdrop{background:#0a1d38b3}
 </main>
 <div id="bar" hidden><div class="w"><b id="count" role="status"></b><span><button class="txt" id="clear">Clear</button><button class="go" id="next">Continue</button></span></div></div>
 <dialog id="dlg" aria-labelledby="dt"><form id="form"><h2 id="dt">Confirm your times</h2><ul class="list" id="picked"></ul>
+<p style="font-weight:600;margin-top:14px">Repeat on other days</p><div id="rep"></div><p id="repmsg" role="status"></p>
 <label for="name">Your name</label><input id="name" autocomplete="name" maxlength="60" required>
 <label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
 <p class="sub" style="margin-bottom:0">We'll email your times here. Only the organizers see your email. Others see your first name and last initial.</p>
@@ -142,12 +148,12 @@ const draw = () => {
   $('chain').innerHTML = days.map(d => {
     const all = daySlots(d), full = all.filter(s => taken[s]).length;
     open += all.length - full;
-    return '<div class="d"><button data-d="' + d + '" aria-pressed="' + (d === day) + '" style="--p:' + full / all.length * 100 + '" aria-label="' + dayName(d) + ', ' + full + ' of ' + all.length + ' times covered">' + +d.slice(8) + '</button></div>';
+    return '<div class="d"><button data-d="' + d + '" aria-pressed="' + (d === day) + '" style="--p:' + full / all.length * 100 + '" aria-label="' + dayName(d) + ', ' + full + ' of ' + all.length + ' times covered">' + +d.slice(8) + '</button><i hidden></i></div>';
   }).join('');
   if (loaded) $('key').textContent = 'Each ring fills as its day is covered. ' + open.toLocaleString() + ' times still open.';
   $('dayname').textContent = $('schedname').textContent = dayName(day);
   const left = daySlots(day).filter(s => !taken[s] && s >= n).length;
-  $('daysub').textContent = loaded ? left + ' times open. Tap as many as you like, on any day.' : 'Loading…';
+  $('daysub').textContent = loaded ? left + ' times open. Tap the times you want, then tap another day above to add more.' : 'Loading…';
   if (loaded) $('slots').innerHTML = [['Overnight', 0], ['Morning', 6], ['Afternoon', 12], ['Evening', 18]].map(([name, from]) =>
     '<div><h3>' + name + '</h3>' + Array.from({ length: 6 }, (_, i) => {
       const h = from + i, base = ms(day + 'T00:00') + h * 4 * Q;
@@ -158,7 +164,13 @@ const draw = () => {
     }).join('') + '</div>').join('');
   drawWho(); drawBar();
 };
-const drawBar = () => { $('bar').hidden = !picks.size || view !== 'sign'; $('count').textContent = picks.size + (picks.size === 1 ? ' time chosen' : ' times chosen'); };
+const drawBar = () => {
+  const per = {}; picks.forEach(s => per[s.slice(0, 10)] = (per[s.slice(0, 10)] || 0) + 1);
+  const n = Object.keys(per).length;
+  $('bar').hidden = !picks.size || view !== 'sign';
+  $('count').textContent = picks.size + (picks.size === 1 ? ' time' : ' times') + (n > 1 ? ' on ' + n + ' days' : ' chosen');
+  document.querySelectorAll('.d').forEach((el, i) => { const b = el.querySelector('i'), c = per[days[i]]; b.hidden = !c; b.textContent = c || ''; });
+};
 const drawWho = () => {
   const f = $('find').value.trim().toLowerCase();
   $('schedname').textContent = f ? 'Matching times' : dayName(day);
@@ -199,8 +211,25 @@ $('slots').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) retu
 document.querySelector('nav').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; show(b.dataset.v); if (view === 'mine') loadMine(); };
 $('find').oninput = drawWho;
 $('clear').onclick = () => { picks.clear(); draw(); };
-const drawPicked = () => { $('picked').innerHTML = blocks(picks).map(blockRow).join(''); $('send').disabled = !picks.size; };
-$('next').onclick = () => { $('form').hidden = false; $('done').hidden = true; $('err').textContent = ''; drawPicked(); $('dlg').showModal(); };
+let times = [];
+const free = d => { const n = now(), ok = new Set(daySlots(d)); return times.map(t => d + t).filter(s => ok.has(s) && !taken[s] && s >= n); };
+const allOn = d => { const f = free(d); return f.length > 0 && f.every(s => picks.has(s)); };
+const drawPicked = () => {
+  $('picked').innerHTML = blocks(picks).map(b => '<li><span>' + dayName(key(b.t).slice(0, 10), 1) + '<br><b>' + range(b.t, b.n) + '</b></span><button type="button" class="txt" data-r="' + b.s.join(' ') + '" aria-label="Remove ' + dayName(key(b.t).slice(0, 10)) + ', ' + range(b.t, b.n) + '">Remove</button></li>').join('') || '<li>No times chosen.</li>';
+  $('rep').innerHTML = days.map(d => '<button type="button" data-p="' + d + '" aria-label="' + dayName(d) + '" aria-pressed="' + allOn(d) + '"' + (free(d).length ? '' : ' disabled') + '><small>' + dayName(d, 1).slice(0, 3) + '</small>' + +d.slice(8) + '</button>').join('');
+  $('send').disabled = !picks.size;
+};
+$('picked').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; b.dataset.r.split(' ').forEach(s => picks.delete(s)); $('repmsg').textContent = ''; drawPicked(); draw(); };
+$('rep').onclick = e => {
+  const b = e.target.closest('[data-p]'); if (!b) return;
+  const d = b.dataset.p, f = free(d), off = allOn(d);
+  if (!off && picks.size + f.filter(s => !picks.has(s)).length > 96) { $('repmsg').textContent = 'You can sign up for 96 times at once. Submit these, then add more.'; return; }
+  f.forEach(s => off ? picks.delete(s) : picks.add(s));
+  const miss = times.length - f.length;
+  $('repmsg').textContent = off ? 'Removed ' + dayName(d) + '.' : 'Added ' + dayName(d) + '.' + (miss ? ' ' + miss + (miss === 1 ? ' time was' : ' times were') + ' not available that day.' : '');
+  drawPicked(); draw(); document.querySelector('[data-p="' + d + '"]').focus({ preventScroll: true });
+};
+$('next').onclick = () => { $('form').hidden = false; $('done').hidden = true; $('err').textContent = $('repmsg').textContent = ''; times = [...new Set([...picks].map(s => s.slice(10)))].sort(); drawPicked(); $('dlg').showModal(); };
 $('back').onclick = $('close').onclick = () => $('dlg').close();
 $('form').onsubmit = async e => {
   e.preventDefault();
