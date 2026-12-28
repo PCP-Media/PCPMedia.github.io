@@ -318,7 +318,7 @@ $('plist').onclick = async e => {
     const left = p.slots.filter(s => !slots.includes(s));
     people = r.people; taken = r.taken;
     editing = left.length ? people.findIndex(x => x.name === p.name && left.every(s => x.slots.includes(s))) : '';
-    $('orgmsg').textContent = 'Removed ' + (slots.length === 1 ? '1 time' : slots.length + ' times') + ' for ' + p.name + '.';
+    $('orgmsg').textContent = 'Removed ' + (slots.length === 1 ? '1 time' : slots.length + ' times') + ' for ' + p.name + '.' + (r.emailed ? ' We\'ll email them about the change.' : '');
     draw();
   } catch (x) { $('orgmsg').textContent = 'That time could not be removed. Please try again.'; }
   drawPeople();
