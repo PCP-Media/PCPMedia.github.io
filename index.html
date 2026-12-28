@@ -72,7 +72,7 @@ ul{list-style:none;margin:0;padding:0}
 #all .dh{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:2px solid var(--act)}
 #all h3{font-size:18px;margin:0;line-height:1.25;padding-block:6px}#all h3 small{display:block;font-size:14px;font-weight:400;color:var(--soft)}
 #all .list li{padding:7px 0;font-size:15px}
-#plist li{align-items:flex-start}#plist a{color:var(--act);font-weight:700;white-space:nowrap;display:inline-block;padding-block:4px}#plist small{display:block;font-size:14px;color:var(--soft)}
+#plist>li{display:block}#plist .p{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}#plist>li>.txt{padding:0}#plist ul{border-top:1px solid var(--line);margin-bottom:6px}#plist ul li{padding:2px 0;font-size:15px}#plist a{color:var(--act);font-weight:700;white-space:nowrap;display:inline-block;padding-block:4px}#plist small{display:block;font-size:14px;color:var(--soft)}
 .list li.open{color:var(--soft)}.list li b{font-weight:600;text-align:right;overflow-wrap:anywhere}
 .narrow{max-width:640px}
 #bar{position:fixed;inset:auto 0 0;background:var(--deep);color:#fff;padding-block:12px;z-index:5}
@@ -95,8 +95,8 @@ dialog::backdrop{background:#0a1d38b3}
 <label for="find">Search by name</label><input id="find" type="search" autocomplete="off" placeholder="First name and last initial"><ul class="list narrow" id="who" style="margin-top:14px"></ul><div id="all"></div></section>
 <section id="mine" class="narrow" hidden><h2>Your prayer times</h2><p class="sub">Times you signed up for on this device. On another device, use the link in your confirmation email.</p><ul class="list" id="mylist"></ul><p class="err" id="myerr" role="alert"></p><div class="act"><button class="go" id="cal" hidden>Add to calendar</button></div></section>
 <section id="org" class="narrow" hidden><h2>Organizer list</h2>
-<form id="lock"><p class="sub">Enter the organizer password to see phone numbers.</p><label for="pw">Password</label><input id="pw" type="password" autocomplete="off" autocapitalize="none" required><p class="err" id="pwerr" role="alert"></p><div class="act"><button class="go" id="unlock">View list</button></div></form>
-<div id="people" hidden><p class="sub" id="pcount"></p><label for="pfind">Search by name or phone</label><input id="pfind" type="search" autocomplete="off"><ul class="list" id="plist" style="margin-top:14px"></ul><div class="act"><button class="txt" id="relock">Lock list</button></div></div></section>
+<form id="lock"><p class="sub">Enter the organizer password to see phone numbers and remove times.</p><label for="pw">Password</label><input id="pw" type="password" autocomplete="off" autocapitalize="none" required><p class="err" id="pwerr" role="alert"></p><div class="act"><button class="go" id="unlock">View list</button></div></form>
+<div id="people" hidden><p class="sub" id="pcount"></p><label for="pfind">Search by name or phone</label><input id="pfind" type="search" autocomplete="off"><p class="err" id="orgmsg" role="status"></p><ul class="list" id="plist" style="margin-top:14px"></ul><div class="act"><button class="txt" id="relock">Lock list</button></div></div></section>
 <p style="margin-top:36px"><button class="txt" id="toorg" style="padding:0;font-size:14px">Organizers</button></p>
 </main>
 <div id="bar" hidden><div class="w"><b id="count" role="status"></b><span><button class="txt" id="clear">Clear</button><button class="go" id="next">Continue</button></span></div></div>
@@ -141,10 +141,11 @@ if (!device) { device = crypto.randomUUID(); try { localStorage.setItem('prayer-
 const mail = location.hash.match(/^#my=([0-9a-f-]{36})$/i);
 if (mail) { device = mail[1]; history.replaceState(null, '', location.pathname + location.search); }
 
-let sample = [];
+let sample = [], staff = [{ name: 'Mary Thomas', phone: '2155550142', slots: ['2027-01-04T07:00', '2027-01-04T07:15'] }, { name: 'John Philip', phone: null, slots: ['2027-01-08T18:30'] }];
 const fake = (fn, a) => {
   if (fn === 'prayer_signup') { const p = a.p_name.trim().split(/\s+/), who = p.length > 1 ? p[0] + ' ' + p[p.length - 1][0].toUpperCase() + '.' : p[0]; a.p_slots.forEach(s => { taken[s] = who; sample.push({ slot: s, name: a.p_name }); }); }
-  if (fn === 'prayer_contacts') return { ok: true, people: [{ name: 'Mary Thomas', phone: '2155550142', slots: ['2027-01-04T06:00', '2027-01-04T06:15'] }, { name: 'John Philip', phone: null, slots: ['2027-01-08T21:30'] }] };
+  if (fn === 'prayer_admin_remove') { staff = staff.map(p => p.name === a.p_name ? { ...p, slots: p.slots.filter(s => !a.p_slots.includes(s)) } : p).filter(p => p.slots.length); a.p_slots.forEach(s => delete taken[s]); }
+  if (fn === 'prayer_contacts' || fn === 'prayer_admin_remove') return { ok: true, taken, people: staff };
   if (fn === 'prayer_cancel') { delete taken[a.p_slot]; sample = sample.filter(m => m.slot !== a.p_slot); }
   return fn === 'prayer_schedule' ? taken : { ok: true, taken, mine: sample };
 };
@@ -290,23 +291,47 @@ $('mylist').onclick = async e => {
   catch (x) { arming = ''; drawMine(); $('myerr').textContent = 'That did not go through. Please try again.'; }
 };
 
-let people = [];
+let people = [], orgpw = '', editing = '', sure = '';
+
 const phone = p => { const m = p.match(/^(?:\+?1)?(\d{3})(\d{3})(\d{4})$/); return m ? '(' + m[1] + ') ' + m[2] + '-' + m[3] : p; };
 const drawPeople = () => {
   const f = $('pfind').value.trim().toLowerCase(), digits = f.replace(/\D/g, '');
   const list = people.filter(p => !f || p.name.toLowerCase().includes(f) || (digits && (p.phone || '').includes(digits)));
   $('pcount').textContent = people.length + (people.length === 1 ? ' person' : ' people') + ' signed up.';
-  $('plist').innerHTML = list.map(p => '<li><span><b>' + esc(p.name) + '</b><small>' + blocks(p.slots).map(b => dayName(key(b.t).slice(0, 10), 1) + ', ' + range(b.t, b.n)).join('<br>') + '</small></span>' + (p.phone ? '<a href="tel:' + esc(p.phone) + '">' + esc(phone(p.phone)) + '</a>' : '<small>No phone</small>') + '</li>').join('') || '<li>No one found.</li>';
+  $('plist').innerHTML = list.map(p => {
+    const i = people.indexOf(p), on = editing === i;
+    const rm = (which, label, say) => '<button class="txt" data-rm="' + i + ' ' + which + '" aria-label="' + say + '">' + (sure === i + ' ' + which ? 'Tap to confirm' : label) + '</button>';
+    return '<li><div class="p"><span><b>' + esc(p.name) + '</b><small>' + blocks(p.slots).map(b => dayName(key(b.t).slice(0, 10), 1) + ', ' + range(b.t, b.n)).join('<br>') + '</small></span>' + (p.phone ? '<a href="tel:' + esc(p.phone) + '">' + esc(phone(p.phone)) + '</a>' : '<small>No phone</small>') + '</div><button class="txt" data-ed="' + i + '" aria-expanded="' + on + '" aria-label="' + (on ? 'Close times for ' : 'Remove times for ') + esc(p.name) + '">' + (on ? 'Close' : 'Remove times') + '</button>' +
+      (on ? '<ul>' + p.slots.map(s => '<li><span>' + dayName(s.slice(0, 10), 1) + ', ' + clock(ms(s)) + '</span>' + rm(s, 'Remove', 'Remove ' + dayName(s.slice(0, 10)) + ', ' + clock(ms(s))) + '</li>').join('') + (p.slots.length > 1 ? '<li><b>All ' + p.slots.length + ' times</b>' + rm('all', 'Remove all', 'Remove all times') + '</li>' : '') + '</ul>' : '') + '</li>';
+  }).join('') || '<li>No one found.</li>';
 };
-const relock = () => { people = []; $('plist').innerHTML = ''; $('pfind').value = $('pw').value = ''; $('people').hidden = true; $('lock').hidden = false; };
+$('plist').onclick = async e => {
+  const ed = e.target.closest('[data-ed]'), b = e.target.closest('[data-rm]');
+  if (ed) { editing = editing === +ed.dataset.ed ? '' : +ed.dataset.ed; sure = ''; $('orgmsg').textContent = ''; return drawPeople(); }
+  if (!b || b.disabled) return;
+  if (sure !== b.dataset.rm) { sure = b.dataset.rm; return drawPeople(); }
+  const [i, which] = sure.split(' '), p = people[i], slots = which === 'all' ? p.slots : [which];
+  $('plist').querySelectorAll('button').forEach(x => x.disabled = true); b.textContent = 'Removing…'; sure = '';
+  try {
+    const r = await call('prayer_admin_remove', { p_password: orgpw, p_name: p.name, p_slots: slots });
+    if (!r.ok) throw 0;
+    const left = p.slots.filter(s => !slots.includes(s));
+    people = r.people; taken = r.taken;
+    editing = left.length ? people.findIndex(x => x.name === p.name && left.every(s => x.slots.includes(s))) : '';
+    $('orgmsg').textContent = 'Removed ' + (slots.length === 1 ? '1 time' : slots.length + ' times') + ' for ' + p.name + '.';
+    draw();
+  } catch (x) { $('orgmsg').textContent = 'That time could not be removed. Please try again.'; }
+  drawPeople();
+};
+const relock = () => { orgpw = editing = sure = ''; $('orgmsg').textContent = ''; people = []; $('plist').innerHTML = ''; $('pfind').value = $('pw').value = ''; $('people').hidden = true; $('lock').hidden = false; };
 $('toorg').onclick = () => { show('org'); $('org').scrollIntoView(); };
 $('relock').onclick = relock;
-$('pfind').oninput = drawPeople;
+$('pfind').oninput = () => { sure = ''; drawPeople(); };
 $('lock').onsubmit = async e => {
   e.preventDefault(); $('unlock').disabled = true; $('pwerr').textContent = '';
   try {
     const r = await call('prayer_contacts', { p_password: $('pw').value });
-    if (r.ok) { people = r.people; $('pw').value = ''; $('lock').hidden = true; $('people').hidden = false; drawPeople(); } else $('pwerr').textContent = r.error;
+    if (r.ok) { people = r.people; orgpw = $('pw').value; $('pw').value = ''; $('lock').hidden = true; $('people').hidden = false; drawPeople(); } else $('pwerr').textContent = r.error;
   } catch (x) { $('pwerr').textContent = 'The list could not load. Please try again.'; }
   $('unlock').disabled = false;
 };
